@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>胸部X光報告系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Tesseract.js 用於影像文字辨識 (OCR) -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <!-- 引入 html2canvas 用於網頁截圖 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    
+    <style>
+        @page {
+            size: A4;
+            margin: 0.5cm;
+        }
+
+        :root {
+            --bg-color: #f0f4f8; 
+            --border-color: #cbd5e1;
+            --text-color: #334155;
+            --btn-bg: #e2e8f0;
+            --btn-hover: #cbd5e1;
+            --btn-active: #0284c7;
+            --input-bg: #ffffff;
+            --code-color: #0284c7;
+        }
+
+        body {
+            background-color: #e5e7eb; 
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: var(--text-color);
+        }
+
+        .a4-container {
+            width: 210mm; 
+            min-height: 297mm; 
+            background-color: #ffffff;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            padding: 0.5cm;
+            box-sizing: border-box;
+            font-size: 11pt;
+            line-height: 1.2;
+            text-align: left;
+            position: relative;
+        }
+
+        .toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .toolbar button, .toolbar label.btn {
+            background-color: var(--btn-bg);
+            border: 1px solid #94a3b8;
+            padding: 5px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 9.5pt;
+            color: var(--text-color);
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .toolbar button:hover, .toolbar label.btn:hover {
+            background-color: var(--btn-hover);
+        }
+
+        .toolbar button.lang-active {
+            background-color: var(--btn-active);
+            color: #ffffff;
+            border-color: #0369a1;
+            font-weight: bold;
+        }
+
+        .report-header {
+            text-align: center;
+            font-size: 16pt;
+            font-weight: bold;
+            margin-bottom: 15px;
+            letter-spacing: 1px;
+        }
+
+        .main-content {
+            display: flex;
+            gap: 15px;
+        }
+
+        .data-column {
+            flex: 1;
+            width: 50%;
+            display: flex;
+            flex-direction: column;
+            gap: 0; 
+        }
+
+        .image-column {
+            flex: 1;
+            width: 50%;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            align-items: center;
+        }
+
+        /* 兩端對齊標籤與表格化方框設計 */
+        .form-row {
+            display: flex;
+            align-items: stretch;
+            border: 1px solid var(--border-color);
+            margin-bottom: -1px;
+            background-color: #ffffff;
+        }
+
+        .form-label {
+            width: 95px;
+            flex-shrink: 0;
+            font-weight: 600;
+            text-align: justify;
+            text-align-last: justify;
+            text-justify: inter-ideograph;
+            padding: 8px 10px;
+            border-right: 1px solid var(--border-color);
+            background-color: #f8fafc;
+            box-sizing: border-box;
+            display: block;
+            line-height: 1.4;
+        }
+        
+        .form-label.en-mode {
+            text-align: left;
+            text-align-last: left;
+            width: 140px;
+        }
+
+        .form-input {
+            flex: 1;
+            border: none;
+            background-color: transparent;
+            font-size: 11pt;
+            font-family: inherit;
+            padding: 6px 8px;
+            outline: none;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        
+        .form-input:focus {
+            background-color: #f0f9ff;
+        }
+
+        /* 代碼方框樣式 */
+        .code-input {
+            color: var(--code-color);
+            font-weight: bold;
+            letter-spacing: 0.5px;
+        }
+
+        /* 報告內容多行文字框 */
+        .content-textarea {
+            resize: vertical;
+            min-height: 110px;
+            line-height: 1.4;
+            display: block;
+            font-family: inherit;
+        }
+
+        select.form-input {
+            appearance: none;
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            background-image: url('data:image/svg+xml;utf8,<svg fill="%23475569" height="24" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M7 10l5 5 5-5z"/><path d="M0 0h24v24H0z" fill="none"/></svg>');
+            background-repeat: no-repeat;
+            background-position: right 8px center;
+            background-size: 14px;
+            padding-right: 26px;
+            cursor: pointer;
+        }
+
+        .image-box {
+            width: 100%;
+            aspect-ratio: 1 / 1;
+            border: 2px dashed #94a3b8;
+            border-radius: 4px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            position: relative;
+            background-color: #f8fafc;
+            cursor: pointer;
+        }
+
+        .image-box img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            display: none; 
+        }
+
+        .image-placeholder-text {
+            color: #94a3b8;
+            text-align: center;
+            font-size: 9.5pt;
+            padding: 10px;
+            pointer-events: none;
+        }
+
+        .btn-clear-image {
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            background: rgba(239, 68, 68, 0.85);
+            color: white;
+            border: none;
+            border-radius: 3px;
+            padding: 2px 6px;
+            font-size: 8pt;
+            cursor: pointer;
+            display: none;
+            z-index: 10;
+        }
+
+        .btn-clear-image:hover {
+            background: rgba(220, 38, 38, 1);
+        }
+
+        /* 放大鏡鏡片樣式 */
+        .magnifier-lens {
+            position: absolute;
+            width: 300px;
+            height: 300px;
+            border: 2px solid #0284c7;
+            border-radius: 50%;
+            cursor: crosshair;
+            pointer-events: none;
+            background-repeat: no-repeat;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+            display: none;
+            z-index: 20;
+            background-color: #ffffff;
+        }
+
+        /* Modal 對話框 */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-color: rgba(0,0,0,0.5);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+        .modal-content {
+            background-color: white;
+            padding: 20px;
+            border-radius: 8px;
+            width: 90%;
+            max-width: 400px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+        }
+
+        /* 截圖模式專用隱藏樣式 */
+        .capturing-mode .toolbar,
+        .capturing-mode .hide-on-print,
+        .capturing-mode .btn-clear-image,
+        .capturing-mode .magnifier-lens {
+            display: none !important;
+        }
+        .capturing-mode select.form-input {
+            background-image: none !important;
+        }
+        .capturing-mode .image-box {
+            border-color: transparent !important;
+            background-color: #ffffff !important;
+        }
+        .capturing-mode .image-placeholder-text {
+            display: none !important;
+        }
+
+        /* 手機與平板響應式設計 (RWD 滿版) */
+        @media screen and (max-width: 850px) {
+            body {
+                padding: 0;
+                background-color: #ffffff;
+            }
+            .a4-container {
+                width: 100%;
+                min-height: 100vh;
+                margin: 0;
+                padding: 12px;
+                box-shadow: none;
+                border-radius: 0;
+            }
+            .main-content {
+                flex-direction: column;
+            }
+            .data-column, .image-column {
+                width: 100%;
+            }
+            .image-column {
+                margin-top: 10px;
+            }
+            .toolbar {
+                position: sticky;
+                top: 0;
+                background-color: #ffffff;
+                z-index: 100;
+                padding: 10px 0;
+                margin-top: -12px; 
+            }
+            .form-label.en-mode {
+                width: 120px; 
+            }
+        }
+
+        /* 觸控裝置隱藏放大鏡 */
+        @media (pointer: coarse) {
+            .magnifier-lens {
+                display: none !important;
+            }
+        }
+
+        /* 列印模式 */
+        @media print {
+            body {
+                background-color: transparent;
+                padding: 0;
+            }
+            .a4-container {
+                box-shadow: none;
+                margin: 0;
+                padding: 0;
+                width: 100%;
+                min-height: auto;
+            }
+            .toolbar, .hide-on-print, .btn-clear-image, .magnifier-lens {
+                display: none !important;
+            }
+            select.form-input {
+                background-image: none;
+            }
+            .image-box {
+                border: 1px solid transparent;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="a4-container" id="report-container">
+    
+    <!-- 抬頭功能鍵 -->
+    <div class="toolbar" id="toolbar">
+        <button id="btn-lang-zh" onclick="setLanguage('zh')" class="lang-active">中文報告</button>
+        <button id="btn-lang-en" onclick="setLanguage('en')">英文報告</button>
+        <button id="btn-fullscreen" onclick="toggleFullscreen()">全螢幕</button>
+        <button onclick="createNewReport()">開立新報告</button>
+        
+        <label class="btn" for="image-upload-1" id="btn-load-img1-label">
+            <span id="btn-text-1">載入圖片1</span>
+            <input type="file" id="image-upload-1" accept="image/*" style="display: none;" onchange="loadImage(event, 1)">
+        </label>
+
+        <label class="btn" for="image-upload-2" id="btn-load-img2-label">
+            <span id="btn-text-2">載入圖片2</span>
+            <input type="file" id="image-upload-2" accept="image/*" style="display: none;" onchange="loadImage(event, 2)">
+        </label>
+        
+        <button onclick="saveReport()">儲存</button>
+        <button id="btn-screenshot" onclick="captureScreenshot()">截圖</button>
+        <button onclick="window.print()">列印</button>
+        <button onclick="openHistory()">歷史報告</button>
+    </div>
+
+    <div class="report-header" id="lbl-title">胸部X光報告</div>
+
+    <div class="main-content">
+        <!-- 左側：病患與報告資料 -->
+        <div class="data-column">
+            <div class="form-row">
+                <div class="form-label" id="lbl-name">姓名</div>
+                <input type="text" class="form-input" id="patient-name">
+            </div>
+            
+            <div class="form-row">
+                <div class="form-label" id="lbl-gender">性別</div>
+                <select class="form-input" id="patient-gender">
+                    <option value=""></option>
+                    <option value="M" id="opt-male">男</option>
+                    <option value="F" id="opt-female">女</option>
+                </select>
+            </div>
+
+            <div class="form-row">
+                <div class="form-label" id="lbl-dob">出生年</div>
+                <select class="form-input" id="patient-dob">
+                    <option value=""></option>
+                </select>
+            </div>
+
+            <div class="form-row">
+                <div class="form-label" id="lbl-exam-date">檢查日期</div>
+                <input type="date" class="form-input" id="exam-date">
+            </div>
+
+            <!-- 代碼欄位 -->
+            <div class="form-row hide-on-print">
+                <div class="form-label" id="lbl-code">代碼</div>
+                <input type="text" class="form-input code-input" id="report-code" placeholder="例如: BAT SCO TOR" oninput="parseCodes(this.value)">
+            </div>
+
+            <!-- 報告內容欄位 -->
+            <div class="form-row">
+                <div class="form-label" id="lbl-content">報告內容</div>
+                <textarea class="form-input content-textarea" id="report-content" rows="4"></textarea>
+            </div>
+
+            <!-- 報告醫師 (改為直接填寫) -->
+            <div class="form-row">
+                <div class="form-label" id="lbl-physician">報告醫師</div>
+                <input type="text" class="form-input" id="physician-input">
+            </div>
+        </div>
+
+        <!-- 右側：X光影像欄位 -->
+        <div class="image-column">
+            <!-- Image 1 -->
+            <div class="image-box" onclick="document.getElementById('image-upload-1').click()">
+                <button class="btn-clear-image" id="btn-clear-img1" onclick="clearImage(1, event)">清除</button>
+                <div class="image-placeholder-text" id="img-placeholder-1">點擊載入圖片 1</div>
+                <img id="xray-image-1" src="" alt="X-ray Image 1">
+                <div class="magnifier-lens" id="magnifier-1"></div>
+            </div>
+            <!-- Image 2 -->
+            <div class="image-box" onclick="document.getElementById('image-upload-2').click()">
+                <button class="btn-clear-image" id="btn-clear-img2" onclick="clearImage(2, event)">清除</button>
+                <div class="image-placeholder-text" id="img-placeholder-2">點擊載入圖片 2</div>
+                <img id="xray-image-2" src="" alt="X-ray Image 2">
+                <div class="magnifier-lens" id="magnifier-2"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 歷史紀錄 Modal -->
+<div class="modal" id="historyModal">
+    <div class="modal-content" style="max-width: 420px;">
+        <h3 style="margin-top:0; border-bottom:1px solid #ccc; padding-bottom:6px; font-weight:bold;">歷史報告</h3>
+        <ul id="history-list" style="list-style: none; padding: 0; font-size: 10pt; max-height: 220px; overflow-y: auto;">
+        </ul>
+        <div style="display: flex; gap: 6px; justify-content: flex-end; margin-top: 15px;">
+            <button class="btn" style="padding: 4px 10px; cursor: pointer; border:1px solid #94a3b8; border-radius:4px;" onclick="closeHistory()">關閉</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const codeDictionary = {
+        '0': { zh: '胸部X光檢查無明顯異常。', en: 'The chest X-ray showed no obvious abnormalities.' },
+        'NOR': { zh: '常見生理變化，僅需年度追蹤比較即可。', en: 'Common physiological changes only require annual follow-up comparisons.' },
+        'FOL': { zh: '建議評估檢查或定期追蹤比較。', en: 'Evaluation or regular follow-up is recommended.' },
+        'ASA': { zh: '建議盡速進一步檢查。', en: 'Further examination is recommended as soon as possible.' },
+        'SCO': { zh: '脊椎側彎。', en: 'Scoliosis.' },
+        'SCO1': { zh: '中重度脊椎側彎，建議進一步檢查。', en: 'Moderate to severe scoliosis. Further examination is recommended.' },
+        'BAT': { zh: '雙側肺尖肋膜增厚。', en: 'Bilateral apical pleural thickness.' },
+        'BAT1': { zh: '嚴重雙側肺尖肋膜增厚，建議進一步檢查。', en: 'Severe bilateral apical pleural thickness. Further examination is recommended.' },
+        'RAT': { zh: '右側肺尖肋膜增厚。', en: 'Right apical pleural thickness.' },
+        'LAT': { zh: '左側肺尖肋膜增厚。', en: 'Left apical pleural thickness.' },
+        'STB': { zh: '疑似肺結核病灶，建議盡速進一步檢查。', en: 'Suspected pulmonary tuberculosis. Further examination is recommended as soon as possible.' },
+        'OTB': { zh: '疑似陳舊性肺結核，需比較舊X光片。', en: 'Suspected old pulmonary tuberculosis. Older X-ray films need to be compared.' },
+        'TOR': { zh: '主動脈彎曲。', en: 'Tortuous aorta.' },
+        'TOR1': { zh: '嚴重主動脈彎曲擴大，建議進一步檢查。', en: 'Severe aortic tortuosity and enlargement. Further examination is recommended.' },
+        'AORT': { zh: '疑似主動脈瘤，建議進一步檢查。', en: 'Suspected aortic aneurysm. Further examination is recommended.' },
+        'AORT1': { zh: '主動脈瘤，建議盡速進一步檢查。', en: 'Aortic aneurysm. Further examination is recommended as soon as possible.' },
+        'AAC': { zh: '主動脈弓鈣化。', en: 'Aortic arch calcification.' },
+        'AAC1': { zh: '嚴重主動脈弓鈣化，建議進一步檢查。', en: 'Severe aortic arch calcification. Further examination is recommended.' },
+        'DEX': { zh: '右位心，建議進一步檢查。', en: 'Dextrocardia. Further examination is recommended.' },
+        'RAA': { zh: '右位主動脈弓，建議進一步檢查。', en: 'Right-sided aortic arch. Further examination is recommended.' },
+        'CAR': { zh: '心臟擴大，建議進一步檢查。', en: 'Cardiomegaly. Further examination is recommended.' },
+        'CAR1': { zh: '嚴重心臟擴大，建議盡速進一步檢查。', en: 'Severe cardiomegaly. Further examination is recommended as soon as possible.' },
+        'MED': { zh: '縱膈腔擴大，建議進一步檢查。', en: 'Widening of mediastinum. Further examination is recommended.' },
+        'MED1': { zh: '嚴重縱膈腔擴大，建議盡速進一步檢查。', en: 'Severe widening of mediastinum. Further examination is recommended as soon as possible.' },
+        'MEDT': { zh: '疑似縱膈腔腫瘤，建議進一步檢查。', en: 'Suspected mediastinal tumor. Further examination is recommended.' },
+        'MEDT1': { zh: '縱膈腔腫瘤，建議盡速進一步檢查。', en: 'Mediastinal tumor. Further examination is recommended as soon as possible.' },
+        'TNA': { zh: '氣管狹窄，建議盡速進一步檢查。', en: 'Trachea narrowing. Further examination is recommended as soon as possible.' },
+        'TDR': { zh: '氣管向右移位，建議進一步檢查。', en: 'Trachea deviated to right side. Further examination is recommended.' },
+        'TDL': { zh: '氣管向左移位，建議進一步檢查。', en: 'Trachea deviated to left side. Further examination is recommended.' },
+        'RLN': { zh: '疑似右肺結節，建議進一步檢查。', en: 'Suspected right lung nodule. Further examination is recommended.' },
+        'LLN': { zh: '疑似左肺結節，建議進一步檢查。', en: 'Suspected Left lung nodule. Further examination is recommended.' },
+        'RULN': { zh: '疑似右上肺結節，建議進一步檢查。', en: 'Suspected Right upper lung nodule. Further examination is recommended.' },
+        'LULN': { zh: '疑似左上肺結節，建議進一步檢查。', en: 'Suspected Left upper lung nodule. Further examination is recommended.' },
+        'RLLN': { zh: '疑似右下肺結節，建議進一步檢查。', en: 'Right lower lung nodule. Further examination is recommended.' },
+        'LLLN': { zh: '疑似左下肺結節，建議進一步檢查。', en: 'Suspected Left lower lung nodule. Further examination is recommended.' },
+        'RLN1': { zh: '右肺結節，建議進一步檢查。', en: 'Right lung nodule. Further examination is recommended.' },
+        'LLN1': { zh: '左肺結節，建議進一步檢查。', en: 'Left lung nodule. Further examination is recommended.' },
+        'RULN1': { zh: '右上肺結節，建議進一步檢查。', en: 'Right upper lung nodule. Further examination is recommended.' },
+        'LULN1': { zh: '左上肺結節，建議進一步檢查。', en: 'Left upper lung nodule. Further examination is recommended.' },
+        'RLLN1': { zh: '右下肺結節，建議進一步檢查。', en: 'Right lower lung nodule. Further examination is recommended.' },
+        'LLLN1': { zh: '左下肺結節，建議進一步檢查。', en: 'Left lower lung nodule. Further examination is recommended.' },
+        'RLCN': { zh: '右肺鈣化結節，建議進一步檢查。', en: 'Right lung calcified nodule. Further examination is recommended.' },
+        'LLCN': { zh: '左肺鈣化結節，建議進一步檢查。', en: 'Left lung calcified nodule. Further examination is recommended.' },
+        'RULCN': { zh: '右上肺鈣化結節，建議進一步檢查。', en: 'Right upper lung calcified nodule. Further examination is recommended.' },
+        'LULCN': { zh: '左上肺鈣化結節，建議進一步檢查。', en: 'Left upper lung calcified nodule. Further examination is recommended.' },
+        'RLLCN': { zh: '右下肺鈣化結節，建議進一步檢查。', en: 'Right lower lung calcified nodule. Further examination is recommended.' },
+        'LLLCN': { zh: '左下肺鈣化結節，建議進一步檢查。', en: 'Left lower lung calcified nodule. Further examination is recommended.' },
+        'RLT': { zh: '右肺腫瘤，建議盡速進一步檢查。', en: 'Right lung tumor. Further examination is recommended as soon as possible.' },
+        'LLT': { zh: '左肺腫瘤，建議盡速進一步檢查。', en: 'Left lung tumor. Further examination is recommended as soon as possible.' },
+        'RULT': { zh: '右上肺腫瘤，建議盡速進一步檢查。', en: 'Right upper lung tumor. Further examination is recommended as soon as possible.' },
+        'LULT': { zh: '左上肺腫瘤，建議盡速進一步檢查。', en: 'Left upper lung tumor. Further examination is recommended as soon as possible.' },
+        'RLLT': { zh: '右下肺腫瘤，建議盡速進一步檢查。', en: 'Right lower lung tumor. Further examination is recommended as soon as possible.' },
+        'LLLT': { zh: '左下肺腫瘤，建議盡速進一步檢查。', en: 'Left lower lung tumor. Further examination is recommended as soon as possible.' },
+        'BNI': { zh: '雙下肺結節疑似乳頭陰影。', en: 'Bilateral lower lung nodules suspected nipples shadow.' },
+        'RNI': { zh: '右下肺結節疑似乳頭陰影，建議進一步檢查。', en: 'Right lower lung nodule suspected nipple shadow. Further examination is recommended.' },
+        'LNI': { zh: '左下肺結節疑似乳頭陰影，建議進一步檢查。', en: 'Left lower lung nodule suspected nipple shadow. Further examination is recommended.' },
+        'RHN': { zh: '疑似右側肺門結節，建議進一步檢查。', en: 'Suspected right hilar nodule. Further examination is recommended.' },
+        'LHN': { zh: '疑似左側肺門結節，建議進一步檢查。', en: 'Suspected left hilar nodule. Further examination is recommended.' },
+        'RHN1': { zh: '右側肺門結節，建議進一步檢查。', en: 'Right hilar nodule. Further examination is recommended.' },
+        'LHN1': { zh: '左側肺門結節，建議進一步檢查。', en: 'Left hilar nodule. Further examination is recommended.' },
+        'BHE': { zh: '雙側肺門擴大，建議進一步檢查或定期追蹤比較。', en: 'Bilateral hilar enlargement. Further examination or regular follow-up is recommended.' },
+        'RHE': { zh: '右側肺門擴大，建議進一步檢查或定期追蹤比較。', en: 'Right hilar enlargement. Further examination or regular follow-up is recommended.' },
+        'LHE': { zh: '左側肺門擴大，建議進一步檢查或定期追蹤比較。', en: 'Left hilar enlargement. Further examination or regular follow-up is recommended.' },
+        'BHE1': { zh: '嚴重雙側肺門擴大，建議盡速進一步檢查。', en: 'Severe bilateral hilar enlargement. Further examination is recommended as soon as possible.' },
+        'RHE1': { zh: '嚴重右側肺門擴大，建議盡速進一步檢查。', en: 'Severe right enlargement. Further examination is recommended as soon as possible.' },
+        'LHE1': { zh: '嚴重左側肺門擴大，建議盡速進一步檢查。', en: 'Severe left hilar enlargement. Further examination is recommended as soon as possible.' },
+        'RHEL': { zh: '右側肺門上升，建議進一步檢查。', en: 'Elevation of right hilum. Further examination is recommended.' },
+        'BLM': { zh: '雙側肺紋增加，建議進一步檢查或定期追蹤比較。', en: 'Increased bilateral lung markings. Further examination or regular follow-up is recommended.' },
+        'BLM1': { zh: '嚴重雙側肺紋增加，建議盡速進一步檢查。', en: 'Severe increased bilateral lung markings. Further examination is recommended as soon as possible.' },
+        'BLLM': { zh: '雙側下肺紋增加，建議進一步檢查或定期追蹤比較。', en: 'Increased bilateral lower lung markings. Further examination or regular follow-up is recommended.' },
+        'RLLM': { zh: '右下肺紋增加，建議進一步檢查或定期追蹤比較。', en: 'Increased right lower lung markings. Further examination or regular follow-up is recommended.' },
+        'LLLM': { zh: '左下肺紋增加，建議進一步檢查或定期追蹤比較。', en: 'Increased left lower lung markings. Further examination or regular follow-up is recommended.' },
+        'RLS': { zh: '右肺陰影，建議進一步檢查。', en: 'Right lung radiopaque shadow. Further examination is recommended.' },
+        'LLS': { zh: '左肺陰影，建議進一步檢查。', en: 'Left lung radiopaque shadow. Further examination is recommended.' },
+        'RULS': { zh: '右上肺陰影，建議進一步檢查。', en: 'Right upper lung radiopaque shadow. Further examination is recommended.' },
+        'LULS': { zh: '左上肺陰影，建議進一步檢查。', en: 'Left upper lung radiopaque shadow. Further examination is recommended.' },
+        'RLLS': { zh: '右下肺陰影，建議進一步檢查。', en: 'Right lower lung radiopaque shadow. Further examination is recommended.' },
+        'LLLS': { zh: '左下肺陰影，建議進一步檢查。', en: 'Left lower lung radiopaque shadow. Further examination is recommended.' },
+        'RLI': { zh: '右肺浸潤，建議進一步檢查。', en: 'Right lung infiltration. Further examination is recommended.' },
+        'LLI': { zh: '左肺浸潤，建議進一步檢查。', en: 'Left lung infiltration. Further examination is recommended.' },
+        'BULI': { zh: '雙側上肺浸潤，建議進一步檢查。', en: 'Bilateral upper lung infiltration. Further examination is recommended.' },
+        'RULI': { zh: '右上肺浸潤，建議進一步檢查。', en: 'Right upper lung infiltration. Further examination is recommended.' },
+        'LULI': { zh: '左上肺浸潤，建議進一步檢查。', en: 'Left upper lung infiltration. Further examination is recommended.' },
+        'BLLI': { zh: '雙側下肺浸潤，建議進一步檢查。', en: 'Bilateral lower lung infiltration. Further examination is recommended.' },
+        'RLLI': { zh: '右下肺浸潤，建議進一步檢查。', en: 'Right lower lung infiltration. Further examination is recommended.' },
+        'LLLI': { zh: '左下肺浸潤，建議進一步檢查。', en: 'Left lung infiltration. Further examination is recommended.' },
+        'RULBU': { zh: '右上肺氣泡，建議進一步檢查。', en: 'Right upper lung bullae. Further examination is recommended.' },
+        'LULBU': { zh: '左上肺氣泡，建議進一步檢查。', en: 'Left upper lung bullae. Further examination is recommended.' },
+        'RLLBU': { zh: '右下肺氣泡，建議進一步檢查。', en: 'Right lower lung bullae. Further examination is recommended.' },
+        'LLLBU': { zh: '左下肺氣泡，建議進一步檢查。', en: 'Left lower lung bullae. Further examination is recommended.' },
+        'RULC': { zh: '右上肺塌陷，建議進一步檢查。', en: 'Right upper lung collapsed. Further examination is recommended.' },
+        'LULC': { zh: '左上肺塌陷，建議進一步檢查。', en: 'Left upper lung collapsed. Further examination is recommended.' },
+        'RMLC': { zh: '右中肺塌陷，建議進一步檢查。', en: 'Right middle lung collapsed. Further examination is recommended.' },
+        'RLLC': { zh: '右下肺塌陷，建議進一步檢查。', en: 'Right lower lung collapsed. Further examination is recommended.' },
+        'LLLC': { zh: '左下肺塌陷，建議進一步檢查。', en: 'Left lower lung collapsed. Further examination is recommended.' },
+        'BLF': { zh: '雙側肺纖維化，建議進一步檢查。', en: 'Bilateral lung fibrosis. Further examination is recommended.' },
+        'RLF': { zh: '右肺纖維化，建議進一步檢查。', en: 'Right lung fibrosis. Further examination is recommended.' },
+        'LLF': { zh: '左肺纖維化，建議進一步檢查。', en: 'Left lung fibrosis. Further examination is recommended.' },
+        'BULF': { zh: '雙側上肺纖維化，建議進一步檢查。', en: 'Bilateral upper lung fibrosis. Further examination is recommended.' },
+        'RULF': { zh: '右上肺纖維化，建議進一步檢查。', en: 'Right upper lung fibrosis. Further examination is recommended.' },
+        'LULF': { zh: '左上肺纖維化，建議進一步檢查。', en: 'Left upper lung fibrosis. Further examination is recommended.' },
+        'BLLF': { zh: '雙側下肺纖維化，建議進一步檢查。', en: 'Bilateral lower lung fibrosis. Further examination is recommended.' },
+        'RLLF': { zh: '右下肺纖維化，建議進一步檢查。', en: 'Right lower lung fibrosis. Further examination is recommended.' },
+        'LLLF': { zh: '左下肺纖維化，建議進一步檢查。', en: 'Left lower lung fibrosis. Further examination is recommended.' },
+        'BLLB': { zh: '雙下肺支氣管擴張，建議進一步檢查。', en: 'Bilateral lower lung bronchiectasis. Further examination is recommended.' },
+        'RLLB': { zh: '右下肺支氣管擴張，建議進一步檢查。', en: 'Right lower lung bronchiectasis. Further examination is recommended.' },
+        'LLLB': { zh: '左下肺支氣管擴張，建議進一步檢查。', en: 'Left lower lung bronchiectasis. Further examination is recommended.' },
+        'RPC': { zh: '右側肋膜鈣化陰影，建議進一步檢查。', en: 'Right pleural calcification. Further examination is recommended.' },
+        'LPC': { zh: '左側肋膜鈣化陰影，建議進一步檢查。', en: 'Left pleural calcification. Further examination is recommended.' },
+        'BPE': { zh: '疑似雙側肋膜腔積水，建議進一步檢查。', en: 'Suspected bilateral pleural effusion. Further examination is recommended.' },
+        'RPE': { zh: '疑似右側肋膜腔積水，建議進一步檢查。', en: 'Suspected right pleural effusion. Further examination is recommended.' },
+        'LPE': { zh: '疑似左側肋膜腔積水，建議進一步檢查。', en: 'Suspected left pleural effusion. Further examination is recommended.' },
+        'BPE1': { zh: '雙側肋膜腔積水，建議盡速進一步檢查。', en: 'Bilateral pleural effusion. Further examination is recommended as soon as possible.' },
+        'RPE1': { zh: '右側肋膜腔積水，建議盡速進一步檢查。', en: 'Right pleural effusion. Further examination is recommended as soon as possible.' },
+        'LPE1': { zh: '左側肋膜腔積水，建議盡速進一步檢查。', en: 'Left pleural effusion. Further examination is recommended as soon as possible.' },
+        'BCB': { zh: '雙側肋膈角鈍化，建議進一步檢查。', en: 'Bilateral costophrenic angle blunting. Further examination is recommended.' },
+        'RCB': { zh: '右肋膈角鈍化，建議進一步檢查。', en: 'Right costophrenic angle blunting. Further examination is recommended.' },
+        'LCB': { zh: '左肋膈角鈍化，建議進一步檢查。', en: 'Left costophrenic angle blunting. Further examination is recommended.' },
+        'RDE': { zh: '右側橫膈膜上升，建議進一步檢查。', en: 'Elevation of right hemidiaphragm. Further examination is recommended.' },
+        'LDE': { zh: '左側橫膈膜上升，建議進一步檢查。', en: 'Elevation of left hemidiaphragm. Further examination is recommended.' },
+        'RDEV': { zh: '右側橫膈膜膨出，建議進一步檢查。', en: 'eventration of right hemidiaphragm. Further examination is recommended.' },
+        'LDEV': { zh: '左側橫膈膜膨出，建議進一步檢查。', en: 'eventration of left hemidiaphragm. Further examination is recommended.' },
+        'HIT': { zh: '橫膈膜疝氣，建議進一步檢查。', en: 'Hital hernia. Further examination is recommended.' },
+        'RDA': { zh: '右側橫膈膜下氣泡，建議進一步檢查。', en: 'Right subdiaphragmatic air bubble. Further examination is recommended.' },
+        'RPN': { zh: '右側氣胸，建議盡速進一步檢查。', en: 'Right pneumothorax. Further examination is recommended as soon as possible.' },
+        'LPN': { zh: '左側氣胸，建議盡速進一步檢查。', en: 'Left pneumothorax. Further examination is recommended as soon as possible.' },
+        'PER': { zh: '心臟旁陰影疑似脂肪墊，建議進一步檢查。', en: 'Pericardial radiopaque shadow is likely a fat pad. Further examination is recommended.' },
+        'SI': { zh: '臟器反轉，建議進一步檢查。', en: 'Situs inversus. Further examination is recommended.' },
+        'POR': { zh: '人工血管植入。', en: 'Port-A implantation.' },
+        'PAC': { zh: '心臟節律器植入。', en: 'Pacemaker insertion' },
+        'MVR': { zh: '金屬心臟瓣膜置換。', en: 'Mechanical valve replacement.' },
+        'ORRF': { zh: '陳舊性右側肋骨骨折。', en: 'Old right rib fracture.' },
+        'OLRF': { zh: '陳舊性左側肋骨骨折。', en: 'Old left rib fracture.' },
+        'ORCF': { zh: '陳舊性右側鎖骨骨折。', en: 'Old right clavicle fracture.' },
+        'OLCF': { zh: '陳舊性左側鎖骨骨折。', en: 'Old left clavicle fracture.' },
+        'ORHF': { zh: '陳舊性右肱骨骨折。', en: 'Old right humeral fracture.' },
+        'OLHF': { zh: '陳舊性左肱骨骨折。', en: 'Old left humeral fracture.' },
+        'ARB': { zh: '右邊沒有乳房陰影。', en: 'Absent right breast shadow.' },
+        'ALB': { zh: '左邊沒有乳房陰影。', en: 'Absent left breast shadow.' },
+        'TRA': { zh: '氣管造口術。', en: 'Tracheostomy.' },
+        'SUR': { zh: '縱隔腔術後。', en: 'Surgical clips on sternum.' },
+        'RFR': { zh: '右側肋骨分叉。', en: 'Right forked rib.' },
+        'LFR': { zh: '左側肋骨分叉。', en: 'Left forked rib.' },
+        'DEF': { zh: '胸廓異常。', en: 'Thoracic cage deformity.' },
+        'PIG': { zh: '雞胸。', en: 'Pigeon chest.' },
+        'FUN': { zh: '漏斗胸。', en: 'Funnel chest.' },
+        'SPO': { zh: '退化性脊椎關節病變。', en: 'Spondylosis.' },
+        'SPON': { zh: '脊椎滑脫症。', en: 'Spondylolisthesis.' },
+        'PA': { zh: '正面:胸部X光檢查無明顯異常。', en: 'PA:The chest X-ray showed no obvious abnormalities.' },
+        'LA': { zh: '側面:胸部X光檢查無明顯異常。', en: 'Lateral: The chest X-ray showed no obvious abnormalities.' },
+        'LASPO': { zh: '側面:退化性脊椎關節病變。', en: 'Spondylosis.' },
+        'GBS': { zh: '膽結石。', en: 'Gallbladder stone.' }
+    };
+
+    let currentLang = 'zh';
+
+    const i18n = {
+        zh: {
+            title: '胸部 X 光報告',
+            name: '姓名',
+            gender: '性別',
+            dob: '出生年',
+            examDate: '檢查日期',
+            code: '代碼',
+            content: '報告內容',
+            physician: '報告醫師',
+            optMale: '男',
+            optFemale: '女',
+            imgPlaceholder1: '點擊載入圖片 1',
+            imgPlaceholder2: '點擊載入圖片 2'
+        },
+        en: {
+            title: 'Chest X-ray report',
+            name: 'Name',
+            gender: 'Gender',
+            dob: 'Birth year',
+            examDate: 'Date of examination',
+            code: 'Code',
+            content: 'Report content',
+            physician: 'Physician',
+            optMale: 'Male',
+            optFemale: 'Female',
+            imgPlaceholder1: 'Load image 1',
+            imgPlaceholder2: 'Load image 2'
+        }
+    };
+
+    document.addEventListener('DOMContentLoaded', () => {
+        initBirthYears();
+        createNewReport();
+        updateLabels();
+        initMagnifier(1);
+        initMagnifier(2);
+
+        document.addEventListener('fullscreenchange', updateFullscreenBtnText);
+    });
+
+    function initBirthYears() {
+        const select = document.getElementById('patient-dob');
+        if (!select) return;
+        const currentVal = select.value;
+        const currentYear = new Date().getFullYear();
+        select.innerHTML = '<option value=""></option>';
+        for (let y = currentYear; y >= 1900; y--) {
+            const opt = document.createElement('option');
+            opt.value = String(y);
+            const roc = y - 1911;
+            if (currentLang === 'zh') {
+                opt.text = roc > 0 ? `${y} (民國 ${roc} 年)` : `${y}`;
+            } else {
+                opt.text = `${y}`;
+            }
+            select.appendChild(opt);
+        }
+        if (currentVal) select.value = currentVal;
+    }
+
+    /* 切換全螢幕 */
+    function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(err => {
+                alert(`無法切換至全螢幕模式: ${err.message}`);
+            });
+        } else {
+            if (document.exitFullscreen) {
+                document.exitFullscreen();
+            }
+        }
+    }
+
+    function updateFullscreenBtnText() {
+        const btn = document.getElementById('btn-fullscreen');
+        if (!btn) return;
+        if (document.fullscreenElement) {
+            btn.innerText = '退出全螢幕';
+        } else {
+            btn.innerText = '全螢幕';
+        }
+    }
+
+    /* 截圖功能 */
+    function captureScreenshot() {
+        const container = document.getElementById('report-container');
+        const btn = document.getElementById('btn-screenshot');
+        const originalText = btn.innerText;
+        btn.innerText = '截圖中...';
+
+        // 進入截圖模式，隱藏工具列與操作提示
+        container.classList.add('capturing-mode');
+
+        // 稍微延遲確保樣式套用後再截取
+        setTimeout(() => {
+            html2canvas(container, {
+                scale: 2, // 提高輸出解析度
+                useCORS: true,
+                backgroundColor: '#ffffff'
+            }).then(canvas => {
+                container.classList.remove('capturing-mode');
+                btn.innerText = originalText;
+
+                const examDate = document.getElementById('exam-date').value || new Date().toISOString().slice(0, 10);
+                const patientName = document.getElementById('patient-name').value.trim() || '未命名';
+                const fileName = `${examDate}_${patientName}_胸部X光報告.png`;
+
+                const link = document.createElement('a');
+                link.download = fileName;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+            }).catch(err => {
+                container.classList.remove('capturing-mode');
+                btn.innerText = originalText;
+                alert('截圖失敗：' + err.message);
+            });
+        }, 100);
+    }
+
+    /* 放大鏡邏輯初始化 */
+    function initMagnifier(index) {
+        const img = document.getElementById(`xray-image-${index}`);
+        const box = img.parentElement;
+        const lens = document.getElementById(`magnifier-${index}`);
+        const zoom = 2.5;
+
+        box.addEventListener('mousemove', moveMagnifier);
+        box.addEventListener('mouseleave', hideMagnifier);
+
+        function hideMagnifier() {
+            lens.style.display = 'none';
+        }
+
+        function moveMagnifier(e) {
+            if (img.style.display === 'none' || !img.src) {
+                lens.style.display = 'none';
+                return;
+            }
+
+            const rect = img.getBoundingClientRect();
+            const boxRect = box.getBoundingClientRect();
+
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+
+            if (x < 0 || y < 0 || x > rect.width || y > rect.height) {
+                lens.style.display = 'none';
+                return;
+            }
+
+            lens.style.display = 'block';
+
+            const lensWidth = lens.offsetWidth;
+            const lensHeight = lens.offsetHeight;
+
+            const lensX = (e.clientX - boxRect.left) - (lensWidth / 2);
+            const lensY = (e.clientY - boxRect.top) - (lensHeight / 2);
+
+            lens.style.left = `${lensX}px`;
+            lens.style.top = `${lensY}px`;
+
+            lens.style.backgroundImage = `url('${img.src}')`;
+            lens.style.backgroundSize = `${rect.width * zoom}px ${rect.height * zoom}px`;
+            lens.style.backgroundPosition = `-${(x * zoom) - (lensWidth / 2)}px -${(y * zoom) - (lensHeight / 2)}px`;
+        }
+    }
+
+    function createNewReport() {
+        document.getElementById('patient-name').value = '';
+        document.getElementById('patient-gender').value = '';
+        document.getElementById('patient-dob').value = '';
+        document.getElementById('exam-date').value = '';
+        document.getElementById('report-code').value = '';
+        document.getElementById('report-content').value = '';
+        document.getElementById('physician-input').value = '';
+
+        clearImage(1);
+        clearImage(2);
+    }
+
+    function setLanguage(lang) {
+        currentLang = lang;
+
+        document.getElementById('btn-lang-zh').classList.toggle('lang-active', lang === 'zh');
+        document.getElementById('btn-lang-en').classList.toggle('lang-active', lang === 'en');
+
+        updateLabels();
+        initBirthYears();
+        
+        const currentCode = document.getElementById('report-code').value;
+        parseCodes(currentCode);
+    }
+
+    function updateLabels() {
+        const text = i18n[currentLang];
+        document.getElementById('lbl-title').innerText = text.title;
+        document.getElementById('lbl-name').innerText = text.name;
+        document.getElementById('lbl-gender').innerText = text.gender;
+        document.getElementById('lbl-dob').innerText = text.dob;
+        document.getElementById('lbl-exam-date').innerText = text.examDate;
+        document.getElementById('lbl-code').innerText = text.code;
+        document.getElementById('lbl-content').innerText = text.content;
+        document.getElementById('lbl-physician').innerText = text.physician;
+        
+        document.getElementById('opt-male').innerText = text.optMale;
+        document.getElementById('opt-female').innerText = text.optFemale;
+        
+        document.getElementById('img-placeholder-1').innerText = text.imgPlaceholder1;
+        document.getElementById('img-placeholder-2').innerText = text.imgPlaceholder2;
+        
+        updateFullscreenBtnText();
+
+        const labels = document.querySelectorAll('.data-column .form-label');
+        labels.forEach(label => {
+            if (currentLang === 'en') {
+                label.classList.add('en-mode');
+            } else {
+                label.classList.remove('en-mode');
+            }
+        });
+    }
+
+    function parseCodes(inputStr) {
+        const codes = inputStr.toUpperCase().split(/\s+/).filter(c => c.length > 0);
+        let reportParts = [];
+        
+        codes.forEach(code => {
+            if (codeDictionary[code]) {
+                reportParts.push(codeDictionary[code][currentLang]);
+            }
+        });
+
+        document.getElementById('report-content').value = reportParts.join(' ');
+    }
+
+    /* 影像壓縮與讀取優化 */
+    function loadImage(event, index) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const img = new Image();
+            img.onload = function() {
+                const canvas = document.createElement('canvas');
+                let width = img.width;
+                let height = img.height;
+                const maxDim = 1200;
+
+                if (width > maxDim || height > maxDim) {
+                    if (width > height) {
+                        height = Math.round((height * maxDim) / width);
+                        width = maxDim;
+                    } else {
+                        width = Math.round((width * maxDim) / height);
+                        height = maxDim;
+                    }
+                }
+
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, width, height);
+
+                const compressedUrl = canvas.toDataURL('image/jpeg', 0.85);
+
+                const imgElement = document.getElementById(`xray-image-${index}`);
+                imgElement.src = compressedUrl;
+                imgElement.style.display = 'block';
+                document.getElementById(`img-placeholder-${index}`).style.display = 'none';
+                document.getElementById(`btn-clear-img${index}`).style.display = 'block';
+
+                // OCR: 若姓名欄位為空，自動執行優化後的文字辨識
+                if (document.getElementById('patient-name').value.trim() === '') {
+                    extractTextFromImage(img, index);
+                }
+            };
+            img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+    }
+
+    /* 高精度 Tesseract OCR 解析 */
+    function extractTextFromImage(img, index) {
+        const btnText = document.getElementById(`btn-text-${index}`);
+        const originalText = btnText.innerText;
+        btnText.innerText = '分析資料中...';
+        document.getElementById(`btn-load-img${index}-label`).style.pointerEvents = 'none';
+        document.getElementById(`btn-load-img${index}-label`).style.opacity = '0.7';
+
+        const cropW = Math.min(800, img.width); 
+        const cropH = Math.min(600, img.height);
+        const scale = 3; 
+
+        const canvas = document.createElement('canvas');
+        canvas.width = cropW * scale;
+        canvas.height = cropH * scale;
+        const ctx = canvas.getContext('2d');
+
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, cropW, cropH, 0, 0, cropW * scale, cropH * scale);
+        
+        let imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        let data = imgData.data;
+        
+        for (let i = 0; i < data.length; i += 4) {
+            let r = data[i], g = data[i + 1], b = data[i + 2];
+            
+            let maxGB = Math.max(g, b);
+            let redIntensity = r - maxGB;
+            
+            let isRed = (r > 40 && redIntensity > 15 && (r / (g + 1) > 1.1) && (r / (b + 1) > 1.1));
+            
+            if (isRed) {
+                let darkVal = Math.max(0, 255 - (redIntensity * 3));
+                data[i] = darkVal; 
+                data[i + 1] = darkVal; 
+                data[i + 2] = darkVal;
+                data[i + 3] = 255;
+            } else {
+                data[i] = 255; 
+                data[i + 1] = 255; 
+                data[i + 2] = 255;
+                data[i + 3] = 255;
+            }
+        }
+        ctx.putImageData(imgData, 0, 0);
+
+        Tesseract.recognize(
+            canvas,
+            'chi_tra+eng',
+            { logger: m => console.log('OCR 狀態:', m.status, Math.round(m.progress * 100) + '%') }
+        ).then(({ data: { text } }) => {
+            console.log("OCR 辨識結果:\n", text);
+            parseExtractedText(text);
+            
+            btnText.innerText = originalText;
+            document.getElementById(`btn-load-img${index}-label`).style.pointerEvents = 'auto';
+            document.getElementById(`btn-load-img${index}-label`).style.opacity = '1';
+        }).catch(err => {
+            console.error('OCR 辨識錯誤:', err);
+            btnText.innerText = originalText;
+            document.getElementById(`btn-load-img${index}-label`).style.pointerEvents = 'auto';
+            document.getElementById(`btn-load-img${index}-label`).style.opacity = '1';
+        });
+    }
+
+    function parseExtractedText(text) {
+        if (!text) return;
+
+        const cleanText = text.replace(/[ \t]+/g, ' '); 
+        const lines = cleanText.split('\n');
+
+        lines.forEach(rawLine => {
+            let line = rawLine.replace(/\s+/g, ''); 
+            if (!line) return;
+
+            // 1. 姓名 (Name)
+            if (line.includes('姓名') || line.includes('姓') || line.includes('名')) {
+                let match = line.match(/(?:姓名|姓|名)[:：]?\s*([\u4e00-\u9fa5a-zA-Z]+)/);
+                if (match && match[1]) {
+                    let val = match[1].replace(/[^a-zA-Z\u4e00-\u9fa5]/g, '');
+                    if (val && val.length >= 2) {
+                        document.getElementById('patient-name').value = val;
+                    }
+                }
+            }
+
+            // 2. 性別 (Gender)
+            if (line.includes('性別') || line.includes('性')) {
+                if (line.includes('女') || line.includes('F') || line.includes('f')) {
+                    document.getElementById('patient-gender').value = 'F';
+                } else if (line.includes('男') || line.includes('M') || line.includes('m')) {
+                    document.getElementById('patient-gender').value = 'M';
+                }
+            }
+
+            // 3. 出生年 (Birth Year)
+            if (line.includes('出生') || line.includes('生日') || line.includes('DOB') || line.includes('日期')) {
+                let match = line.match(/(19\d{2}|20\d{2})/);
+                if (match) {
+                    document.getElementById('patient-dob').value = match[1];
+                } else {
+                    let rocMatch = line.match(/(?:出生|生日)[:：]?(\d{2,3})[/.-]?(\d{2})[/.-]?(\d{2})/);
+                    if (rocMatch) {
+                        let year = parseInt(rocMatch[1], 10) + 1911;
+                        document.getElementById('patient-dob').value = String(year);
+                    }
+                }
+            }
+
+            // 4. 檢查日期 (Exam Date)
+            if (line.includes('檢查') || line.includes('檢查日期') || line.includes('Exam')) {
+                let match = line.match(/(\d{4})[/.-]?(\d{2})[/.-]?(\d{2})/);
+                if (match) {
+                    document.getElementById('exam-date').value = `${match[1]}-${match[2]}-${match[3]}`;
+                }
+            }
+        });
+
+        const datesFound = [...cleanText.matchAll(/(19\d{2}|20\d{2})[/.-]?(\d{2})[/.-]?(\d{2})/g)];
+        if (datesFound.length > 0) {
+            if (!document.getElementById('patient-dob').value && datesFound[0]) {
+                document.getElementById('patient-dob').value = datesFound[0][1];
+            }
+            if (!document.getElementById('exam-date').value && datesFound.length > 1) {
+                const lastDate = datesFound[datesFound.length - 1];
+                document.getElementById('exam-date').value = `${lastDate[1]}-${lastDate[2]}-${lastDate[3]}`;
+            }
+        }
+    }
+
+    function clearImage(index, event) {
+        if (event) event.stopPropagation();
+        const imgElement = document.getElementById(`xray-image-${index}`);
+        imgElement.src = '';
+        imgElement.style.display = 'none';
+        document.getElementById(`img-placeholder-${index}`).style.display = 'block';
+        document.getElementById(`btn-clear-img${index}`).style.display = 'none';
+        document.getElementById(`image-upload-${index}`).value = '';
+        document.getElementById(`magnifier-${index}`).style.display = 'none';
+    }
+
+    /* 報告儲存與歷史紀錄管理 */
+    function saveReport() {
+        const report = {
+            id: Date.now(),
+            patientName: document.getElementById('patient-name').value,
+            patientGender: document.getElementById('patient-gender').value,
+            patientDob: document.getElementById('patient-dob').value,
+            examDate: document.getElementById('exam-date').value,
+            reportCode: document.getElementById('report-code').value,
+            reportContent: document.getElementById('report-content').value,
+            physicianName: document.getElementById('physician-input').value,
+            img1: document.getElementById('xray-image-1').src.startsWith('data:') ? document.getElementById('xray-image-1').src : '',
+            img2: document.getElementById('xray-image-2').src.startsWith('data:') ? document.getElementById('xray-image-2').src : ''
+        };
+
+        try {
+            let history = JSON.parse(localStorage.getItem('cxrReports') || '[]');
+            history.push(report);
+            localStorage.setItem('cxrReports', JSON.stringify(history));
+            alert('報告已成功儲存！');
+        } catch (e) {
+            alert('儲存失敗：儲存空間已滿，請清理歷史報告中的舊紀錄再試。');
+        }
+    }
+
+    function openHistory() {
+        document.getElementById('historyModal').style.display = 'flex';
+        renderHistoryList();
+    }
+
+    function closeHistory() {
+        document.getElementById('historyModal').style.display = 'none';
+    }
+
+    function renderHistoryList() {
+        const list = document.getElementById('history-list');
+        list.innerHTML = '';
+        const history = JSON.parse(localStorage.getItem('cxrReports') || '[]');
+        
+        if(history.length === 0) {
+            list.innerHTML = '<li style="color:#666; text-align:center; padding: 10px 0;">暫無歷史報告</li>';
+            return;
+        }
+
+        history.forEach(report => {
+            const li = document.createElement('li');
+            li.style.display = 'flex';
+            li.style.justifyContent = 'space-between';
+            li.style.alignItems = 'center';
+            li.style.marginBottom = '8px';
+            li.style.borderBottom = '1px dotted #ccc';
+            li.style.paddingBottom = '4px';
+            
+            const dateStr = report.examDate || report.reportDate || '無日期';
+            const nameStr = report.patientName || '未命名';
+            
+            li.innerHTML = `
+                <span>${dateStr} - ${nameStr}</span> 
+                <div>
+                    <button class="btn" onclick="loadReport(${report.id})" style="font-size:8pt; cursor:pointer; margin-right:4px;">載入</button>
+                    <button class="btn" onclick="deleteReport(${report.id})" style="font-size:8pt; cursor:pointer; color:#ef4444;">刪除</button>
+                </div>`;
+            list.appendChild(li);
+        });
+    }
+
+    function loadReport(id) {
+        const history = JSON.parse(localStorage.getItem('cxrReports') || '[]');
+        const report = history.find(r => r.id === id);
+        if(report) {
+            document.getElementById('patient-name').value = report.patientName || '';
+            document.getElementById('patient-gender').value = report.patientGender || '';
+            const dobVal = report.patientDob ? String(report.patientDob).slice(0, 4) : '';
+            document.getElementById('patient-dob').value = dobVal;
+            document.getElementById('exam-date').value = report.examDate || '';
+            document.getElementById('report-code').value = report.reportCode || '';
+            document.getElementById('report-content').value = report.reportContent || '';
+            document.getElementById('physician-input').value = report.physicianName || '';
+
+            if (report.img1) {
+                document.getElementById('xray-image-1').src = report.img1;
+                document.getElementById('xray-image-1').style.display = 'block';
+                document.getElementById('img-placeholder-1').style.display = 'none';
+                document.getElementById('btn-clear-img1').style.display = 'block';
+            } else {
+                clearImage(1);
+            }
+
+            if (report.img2) {
+                document.getElementById('xray-image-2').src = report.img2;
+                document.getElementById('xray-image-2').style.display = 'block';
+                document.getElementById('img-placeholder-2').style.display = 'none';
+                document.getElementById('btn-clear-img2').style.display = 'block';
+            } else {
+                clearImage(2);
+            }
+            
+            closeHistory();
+            alert('歷史報告已載入！');
+        }
+    }
+
+    function deleteReport(id) {
+        if (confirm('確定刪除此筆歷史報告？')) {
+            let history = JSON.parse(localStorage.getItem('cxrReports') || '[]');
+            history = history.filter(r => r.id !== id);
+            localStorage.setItem('cxrReports', JSON.stringify(history));
+            renderHistoryList();
+        }
+    }
+</script>
+</body>
+</html>
